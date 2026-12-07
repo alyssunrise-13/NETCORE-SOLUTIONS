@@ -1,0 +1,372 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>netcore-srv — NOC</title>
+  <style>
+    :root {
+      --bg: #0d1117;
+      --surface: #161b22;
+      --surface-2: #1c2128;
+      --border: #30363d;
+      --text: #e6edf3;
+      --muted: #8b949e;
+      --accent: #58a6ff;
+      --ok: #3fb950;
+      --err: #f85149;
+      --warn: #d29922;
+      --mono: ui-monospace, 'Cascadia Code', Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { background: var(--bg); color: var(--text); font-family: var(--sans); font-size: 13px; line-height: 1.45; }
+
+    /* Barra superior tipo tmux / Cockpit */
+    .topbar {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 8px 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px;
+      font-family: var(--mono); font-size: 12px;
+    }
+    .host { display: flex; align-items: center; gap: 10px; }
+    .host strong { color: var(--text); letter-spacing: 0.3px; }
+    .host span { color: var(--muted); }
+    .svcs { display: flex; gap: 12px; flex-wrap: wrap; }
+    .svc { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); }
+    .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+    .dot.ok { background: var(--ok); }
+    .dot.bad { background: var(--err); }
+
+    /* Navegacion por pestanas */
+    .tabs {
+      background: var(--surface); border-bottom: 1px solid var(--border);
+      padding: 0 18px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .tab-list { display: flex; gap: 2px; }
+    .tab {
+      background: transparent; color: var(--muted); border: none; border-bottom: 2px solid transparent;
+      padding: 9px 14px; font-size: 12.5px; font-weight: 500; cursor: pointer; font-family: var(--sans);
+    }
+    .tab:hover { color: var(--text); }
+    .tab.active { color: var(--text); border-bottom-color: var(--accent); }
+    .metrics-inline { font-family: var(--mono); font-size: 11.5px; color: var(--muted); display: flex; gap: 14px; padding: 6px 0; }
+    .metrics-inline b { color: var(--text); }
+
+    .wrap { max-width: 1240px; margin: 16px auto; padding: 0 18px 24px; display: grid; gap: 14px; }
+    .view { display: none; }
+    .view.active { display: grid; gap: 14px; }
+
+    .box { background: var(--surface); border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+    .box-head {
+      background: var(--surface-2); border-bottom: 1px solid var(--border);
+      padding: 10px 14px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 8px;
+    }
+    .box-head h2 { font-size: 13px; font-weight: 600; color: var(--text); }
+    .box-sub { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    .box-body { padding: 12px 14px; }
+
+    .controls { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    input, select {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 4px; padding: 5px 8px; font-size: 12px; font-family: var(--sans);
+    }
+    input:focus, select:focus { outline: none; border-color: var(--accent); }
+    button, .link-btn {
+      background: var(--surface-2); color: var(--text); border: 1px solid var(--border);
+      border-radius: 4px; padding: 5px 10px; font-size: 12px; font-weight: 500;
+      cursor: pointer; text-decoration: none; font-family: var(--sans);
+    }
+    button:hover, .link-btn:hover { border-color: #8b949e; background: #262c36; }
+    button.primary { background: #1f6feb; border-color: #388bfd; color: #fff; }
+    button.primary:hover { background: #388bfd; }
+    button.sm { padding: 2px 7px; font-size: 11px; font-family: var(--mono); }
+    button.del:hover { border-color: var(--err); color: var(--err); }
+
+    .scroll { max-height: 410px; overflow-y: auto; }
+    table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    th, td { text-align: left; padding: 7px 10px; border-bottom: 1px solid #21262d; }
+    th { background: var(--surface); color: var(--muted); font-size: 11px; font-weight: 600; position: sticky; top: 0; }
+    tbody tr:hover { background: #1c2128; }
+    code { font-family: var(--mono); font-size: 11.5px; color: #a5d6ff; }
+
+    .st { font-family: var(--mono); font-size: 11px; font-weight: 600; }
+    .st.Online, .st.Resuelto { color: var(--ok); }
+    .st.Offline, .st.Abierto { color: var(--err); }
+    .st.Simulado { color: var(--accent); }
+    .st.Pendiente { color: var(--warn); }
+
+    /* Terminal de salida inferior fija estilo consola */
+    .term {
+      background: #010409; border: 1px solid var(--border); border-radius: 6px;
+      font-family: var(--mono); font-size: 11.5px; padding: 10px 12px;
+      max-height: 125px; overflow-y: auto; color: #c9d1d9; line-height: 1.5;
+    }
+    .term .ts { color: var(--muted); }
+    .term .cmd { color: var(--accent); }
+    .term .ok { color: var(--ok); }
+    .term .err { color: var(--err); }
+
+    .form-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="host">
+      <strong>netcore-srv</strong>
+      <span id="sysMeta">Ubuntu Linux · PostgreSQL</span>
+    </div>
+    <div class="svcs" id="svcList"></div>
+  </div>
+
+  <div class="tabs">
+    <div class="tab-list">
+      <button class="tab active" onclick="verTab('inv', this)">1. Inventario &amp; ICMP</button>
+      <button class="tab" onclick="verTab('sql', this)">2. Subredes VLSM (SQL)</button>
+      <button class="tab" onclick="verTab('tkt', this)">3. Tickets Soporte</button>
+    </div>
+    <div class="metrics-inline">
+      <span>nodos: <b id="kTotal">-</b></span>
+      <span>online: <b id="kOnline" style="color:var(--ok)">-</b></span>
+      <span>reales: <b id="kReales">-</b></span>
+      <span>tickets: <b id="kTickets" style="color:var(--warn)">-</b></span>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <!-- TAB 1: INVENTARIO Y PING ICMP -->
+    <div id="tab-inv" class="view active">
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <h2>Inventario de red (PostgreSQL: tabla <code>nodos</code>)</h2>
+            <div class="box-sub">30 usuarios + infraestructura Packet Tracer + 4 hosts reales sondeables por ICMP desde Ubuntu.</div>
+          </div>
+          <div class="controls">
+            <input id="fBuscar" placeholder="Filtrar host o IP..." oninput="cargarNodos()">
+            <select id="fVlan" onchange="cargarNodos()"><option value="">VLAN: todas</option></select>
+            <select id="fOs" onchange="cargarNodos()">
+              <option value="">S.O.: todos</option>
+              <option value="Windows 11">Windows 11</option>
+              <option value="Ubuntu">Ubuntu Linux</option>
+              <option value="Cisco">Cisco IOS / VoIP</option>
+            </select>
+            <button class="primary" onclick="sondearReales()">Ping nodos reales</button>
+            <a class="link-btn" href="/api/exportar.csv">CSV</a>
+          </div>
+        </div>
+        <div class="scroll">
+          <table>
+            <thead><tr><th>Hostname</th><th>VLAN</th><th>IP</th><th>S.O.</th><th>Rol</th><th>Estado</th><th>RTT</th><th>Acción</th></tr></thead>
+            <tbody id="tbNodos"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <h2>Registrar nodo</h2>
+            <div class="box-sub">Inserta directamente en PostgreSQL (<code>POST /api/nodos</code>).</div>
+          </div>
+        </div>
+        <div class="box-body">
+          <form onsubmit="crearNodo(event)" class="form-grid">
+            <input id="nHost" placeholder="Hostname (ej. DEV-UBU-15)" required>
+            <input id="nIp" placeholder="IP (ej. 192.168.10.85)" required>
+            <select id="nDept" required></select>
+            <select id="nSo"><option>Ubuntu Linux</option><option>Windows 11</option><option>macOS (Simulado)</option><option>Cisco IOS</option></select>
+            <input id="nRol" placeholder="Rol" required>
+            <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);"><input type="checkbox" id="nReal"> Host real LAN</label>
+            <button type="submit" class="primary">Guardar</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <!-- TAB 2: SUBREDES SQL Y HISTORIAL -->
+    <div id="tab-sql" class="view">
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <h2>Resumen por VLAN (PostgreSQL: <code>vista_resumen_vlans</code>)</h2>
+            <div class="box-sub">Vista SQL agregada (<code>COUNT</code> + <code>AVG</code>) sobre <code>departamentos</code> y <code>nodos</code>.</div>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>VLAN</th><th>Departamento</th><th>Subred VLSM</th><th>Gateway</th><th>Nodos</th><th>Online</th></tr></thead>
+          <tbody id="tbVlans"></tbody>
+        </table>
+      </div>
+
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <h2>Historial ICMP (<code>historial_monitoreo</code>)</h2>
+            <div class="box-sub">Últimos sondeos ejecutados por el backend Flask y almacenados en PostgreSQL.</div>
+          </div>
+        </div>
+        <table>
+          <thead><tr><th>Hora</th><th>Host</th><th>IP</th><th>Estado</th><th>RTT (ms)</th><th>Detalle</th></tr></thead>
+          <tbody id="tbHist"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- TAB 3: TICKETS -->
+    <div id="tab-tkt" class="view">
+      <div class="box">
+        <div class="box-head">
+          <div>
+            <h2>Tickets de soporte (<code>tickets_soporte</code>)</h2>
+            <div class="box-sub">Relacionados por llave foránea a <code>nodos(id)</code>. Clic en el estado para cambiar entre Abierto y Resuelto.</div>
+          </div>
+        </div>
+        <div class="box-body" style="border-bottom:1px solid var(--border);">
+          <form onsubmit="crearTicket(event)" class="controls">
+            <select id="tNodo" required></select>
+            <input id="tTitulo" placeholder="Descripción de la incidencia..." style="flex:1;min-width:220px;" required>
+            <select id="tPrio"><option>Alta</option><option selected>Media</option><option>Baja</option></select>
+            <button type="submit" class="primary">Crear ticket</button>
+          </form>
+        </div>
+        <table>
+          <thead><tr><th>Fecha</th><th>Equipo</th><th>IP</th><th>Incidencia</th><th>Prioridad</th><th>Estado</th></tr></thead>
+          <tbody id="tbTickets"></tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- SALIDA DE TERMINAL SIEMPRE VISIBLE -->
+    <div class="term" id="termLog">
+      <div><span class="ts">[boot]</span> <span class="cmd">psql -h 127.0.0.1 -U netcore_admin -d netcore_db</span> &rarr; <span class="ok">connected</span></div>
+    </div>
+  </div>
+
+  <script>
+    function verTab(id, btn) {
+      document.querySelectorAll('.view').forEach(v => v.classList.remove('active'));
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      document.getElementById('tab-' + id).classList.add('active');
+      btn.classList.add('active');
+    }
+
+    function logTerm(cmd, out, isErr = false) {
+      const box = document.getElementById('termLog');
+      const t = new Date().toTimeString().slice(0, 8);
+      box.innerHTML += `<div><span class="ts">[${t}]</span> <span class="cmd">${cmd}</span> &rarr; <span class="${isErr ? 'err' : 'ok'}">${out}</span></div>`;
+      box.scrollTop = box.scrollHeight;
+    }
+
+    async function cargarTodo() {
+      await Promise.all([cargarResumen(), cargarDeps(), cargarNodos(), cargarTickets(), cargarHist()]);
+    }
+
+    async function cargarResumen() {
+      const r = await fetch('/api/resumen').then(x => x.json());
+      kTotal.textContent = r.kpis.total_nodos;
+      kOnline.textContent = r.kpis.online;
+      kReales.textContent = r.kpis.reales;
+      kTickets.textContent = r.kpis.tickets_abiertos;
+      sysMeta.textContent = `Linux ${r.sistema.kernel} (${r.sistema.arquitectura}) · netcore_db`;
+      svcList.innerHTML = Object.entries(r.sistema.servicios)
+        .map(([k, v]) => `<span class="svc"><span class="dot ${v === 'active' ? 'ok' : 'bad'}"></span>${k}</span>`).join('');
+      tbVlans.innerHTML = r.vlans.map(v => `
+        <tr><td><code>${v.vlan_id === 0 ? 'REAL' : 'VLAN ' + v.vlan_id}</code></td><td>${v.departamento}</td>
+        <td><code>${v.subred_vlsm}</code></td><td><code>${v.gateway}</code></td><td>${v.total_nodos}</td><td>${v.nodos_online}</td></tr>`).join('');
+    }
+
+    async function cargarDeps() {
+      const deps = await fetch('/api/departamentos').then(x => x.json());
+      if (fVlan.options.length === 1) {
+        deps.forEach(d => {
+          const lbl = `${d.vlan_id === 0 ? 'REAL' : 'VLAN ' + d.vlan_id} · ${d.nombre}`;
+          fVlan.add(new Option(lbl, d.vlan_id));
+          nDept.add(new Option(lbl, d.id));
+        });
+      }
+    }
+
+    async function cargarNodos() {
+      const p = new URLSearchParams({ vlan: fVlan.value, os: fOs.value, q: fBuscar.value });
+      const nodos = await fetch('/api/nodos?' + p).then(x => x.json());
+      const prev = tNodo.value;
+      tNodo.innerHTML = '';
+      nodos.forEach(n => tNodo.add(new Option(`${n.hostname} (${n.ip_vlsm})`, n.id)));
+      if (prev) tNodo.value = prev;
+
+      tbNodos.innerHTML = nodos.map(n => {
+        const cls = n.estado.startsWith('Simulado') ? 'Simulado' : n.estado;
+        return `<tr>
+          <td><b>${n.hostname}</b>${n.es_real ? ' <code style="color:var(--ok)">[LAN]</code>' : ''}</td>
+          <td><code>${n.vlan_id === 0 ? 'REAL' : n.vlan_id}</code></td>
+          <td><code>${n.ip_vlsm}</code></td><td>${n.sistema_operativo}</td><td>${n.rol}</td>
+          <td><span class="st ${cls}">${n.estado}</span></td>
+          <td><code>${n.latencia_ms !== null ? n.latencia_ms + ' ms' : '-'}</code></td>
+          <td><button class="sm" onclick="pingNodo(${n.id},'${n.ip_vlsm}')">ping</button>
+              <button class="sm del" onclick="borrarNodo(${n.id},'${n.hostname}')">del</button></td>
+        </tr>`;
+      }).join('');
+    }
+
+    async function pingNodo(id, ip) {
+      const r = await fetch(`/api/ping/${id}`, { method: 'POST' }).then(x => x.json());
+      logTerm(`ping -c 2 ${ip}`, `${r.estado} (${r.latencia_ms ?? '-'} ms) ${r.detalle}`, r.estado === 'Offline');
+      await cargarTodo();
+    }
+
+    async function sondearReales() {
+      const res = await fetch('/api/ping-reales', { method: 'POST' }).then(x => x.json());
+      res.forEach(x => logTerm(`ping ${x.ip} (${x.hostname})`, `${x.estado} ${x.latencia_ms ?? '-'} ms`, x.estado === 'Offline'));
+      await cargarTodo();
+    }
+
+    async function crearNodo(e) {
+      e.preventDefault();
+      const body = { hostname: nHost.value, ip_vlsm: nIp.value, departamento_id: nDept.value,
+                     sistema_operativo: nSo.value, rol: nRol.value, es_real: nReal.checked };
+      const res = await fetch('/api/nodos', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(body) });
+      if (!res.ok) { const err = await res.json(); logTerm('POST /api/nodos', err.error, true); return; }
+      logTerm(`INSERT nodos (${body.hostname}, ${body.ip_vlsm})`, '201 Created');
+      e.target.reset(); await cargarTodo();
+    }
+
+    async function borrarNodo(id, host) {
+      await fetch(`/api/nodos/${id}`, { method: 'DELETE' });
+      logTerm(`DELETE nodos WHERE hostname='${host}'`, '200 OK');
+      await cargarTodo();
+    }
+
+    async function cargarTickets() {
+      const rows = await fetch('/api/tickets').then(x => x.json());
+      tbTickets.innerHTML = rows.map(t => `
+        <tr><td><code>${t.creado_en}</code></td><td><b>${t.hostname}</b></td><td><code>${t.ip_vlsm}</code></td>
+        <td>${t.titulo}</td><td>${t.prioridad}</td>
+        <td><button class="sm st ${t.estado}" onclick="toggleTicket(${t.id})">${t.estado}</button></td></tr>`).join('');
+    }
+
+    async function crearTicket(e) {
+      e.preventDefault();
+      await fetch('/api/tickets', { method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ nodo_id: tNodo.value, titulo: tTitulo.value, prioridad: tPrio.value }) });
+      logTerm('POST /api/tickets', `"${tTitulo.value}"`);
+      tTitulo.value = ''; await cargarTodo();
+    }
+
+    async function toggleTicket(id) {
+      const r = await fetch(`/api/tickets/${id}`, { method: 'PATCH' }).then(x => x.json());
+      logTerm(`PATCH /api/tickets/${id}`, `estado=${r.estado}`);
+      await cargarTodo();
+    }
+
+    async function cargarHist() {
+      const rows = await fetch('/api/historial').then(x => x.json());
+      tbHist.innerHTML = rows.map(h => `
+        <tr><td><code>${h.fecha}</code></td><td>${h.hostname}</td><td><code>${h.ip_vlsm}</code></td>
+        <td><span class="st ${h.estado.startsWith('Simulado') ? 'Simulado' : h.estado}">${h.estado}</span></td>
+        <td><code>${h.latencia_ms ?? '-'}</code></td><td>${h.detalle || ''}</td></tr>`).join('');
+    }
+
+    cargarTodo();
+  </script>
+</body>
+</html>
